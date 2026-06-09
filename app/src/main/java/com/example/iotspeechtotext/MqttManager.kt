@@ -1,5 +1,4 @@
 package com.example.iotspeechtotext
-
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import org.eclipse.paho.client.mqttv3.*
@@ -34,7 +33,9 @@ class MqttManager(
                     val payload = message?.toString() ?: return
                     try {
                         val jsonObject = gson.fromJson(payload, JsonObject::class.java)
-                        val command = jsonObject.get("command")?.asString ?: return
+                        val command = jsonObject.get("command")?.let {
+                            if (it.isJsonPrimitive) it.asString else null
+                        } ?: return
                         onMessage(command)
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -44,9 +45,16 @@ class MqttManager(
                 override fun deliveryComplete(token: IMqttDeliveryToken?) {}
             })
 
-            client?.connect(options)
-            client?.subscribe(topic)
-            onStatusChange(true)
+            Thread {
+                try {
+                    client?.connect(options)
+                    client?.subscribe(topic)
+                    onStatusChange(true)
+                } catch (e: MqttException) {
+                    e.printStackTrace()
+                    onStatusChange(false)
+                }
+            }.start()
         } catch (e: MqttException) {
             e.printStackTrace()
             onStatusChange(false)
@@ -55,8 +63,12 @@ class MqttManager(
 
     fun disconnect() {
         try {
-            client?.disconnect()
+            client?.setCallback(null)
+            if (client?.isConnected == true) {
+                client?.disconnect()
+            }
             client?.close()
+            client = null
             onStatusChange(false)
         } catch (e: MqttException) {
             e.printStackTrace()
